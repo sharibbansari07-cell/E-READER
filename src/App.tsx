@@ -508,22 +508,96 @@ export default function App() {
     setViewMode('reader');
   };
 
-  // Toggle Chrome in Reader View (Tap on screen)
+  const totalPages = Math.ceil(tokenizedParagraphs.length / PARAGRAPHS_PER_PAGE);
+
+  // Advance one page/screen forward
+  const handleTurnPageForward = useCallback(() => {
+    if (settings.readingMode === 'paginated') {
+      if (pageIndex < totalPages - 1) {
+        handlePageChange(pageIndex + 1);
+      } else if (currentChapterIndex < currentBook.chapters.length - 1) {
+        handleNextChapter();
+      }
+    } else {
+      mainScrollRef.current?.scrollBy({
+        top: Math.max(200, window.innerHeight * 0.75),
+        behavior: 'smooth',
+      });
+    }
+  }, [settings.readingMode, pageIndex, totalPages, currentChapterIndex, currentBook.chapters.length, handlePageChange, handleNextChapter]);
+
+  // Turn one page/screen backward
+  const handleTurnPageBackward = useCallback(() => {
+    if (settings.readingMode === 'paginated') {
+      if (pageIndex > 0) {
+        handlePageChange(pageIndex - 1);
+      } else if (currentChapterIndex > 0) {
+        handlePrevChapter();
+      }
+    } else {
+      mainScrollRef.current?.scrollBy({
+        top: -Math.max(200, window.innerHeight * 0.75),
+        behavior: 'smooth',
+      });
+    }
+  }, [settings.readingMode, pageIndex, currentChapterIndex, handlePageChange, handlePrevChapter]);
+
+  // Screen Click/Tap Handler with 3-Zone Architecture (Left = Back, Center = Options, Right = Forward)
   const handlePageScreenTap = (e: React.MouseEvent) => {
-    // Only toggle if clicked on background or general text container, not on specific buttons
+    // Ignore clicks on buttons, links, inputs, tokens, or modal dialogs
     const target = e.target as HTMLElement;
     if (
       target.closest('button') ||
       target.closest('a') ||
       target.closest('input') ||
       target.closest('.interactive-token') ||
-      target.closest('.modal-content')
+      target.closest('.modal-content') ||
+      target.closest('[role="dialog"]')
     ) {
       return;
     }
-    setShowReaderChrome((prev) => !prev);
-    setHasTappedPromptDismissed(true);
+
+    const clickX = e.clientX;
+    const windowWidth = window.innerWidth;
+    const ratio = clickX / windowWidth;
+
+    if (ratio < 0.32) {
+      // LEFT SIDE -> TURN BACK
+      handleTurnPageBackward();
+    } else if (ratio > 0.68) {
+      // RIGHT SIDE -> TURN AHEAD / NEXT PAGE
+      handleTurnPageForward();
+    } else {
+      // CENTER ZONE -> TOGGLE READER OPTIONS / ZEN MODE
+      setShowReaderChrome((prev) => !prev);
+      setHasTappedPromptDismissed(true);
+    }
   };
+
+  // Keyboard navigation support (ArrowLeft, ArrowRight, PageUp, PageDown, Space)
+  useEffect(() => {
+    if (viewMode !== 'reader') return;
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement;
+      if (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || isModalOpen || isTocOpen || isVocabOpen || isHighlightsOpen || isSettingsOpen) {
+        return;
+      }
+
+      if (e.key === 'ArrowRight' || e.key === 'PageDown' || (e.key === ' ' && !e.shiftKey)) {
+        e.preventDefault();
+        handleTurnPageForward();
+      } else if (e.key === 'ArrowLeft' || e.key === 'PageUp' || (e.key === ' ' && e.shiftKey)) {
+        e.preventDefault();
+        handleTurnPageBackward();
+      } else if (e.key === 'Escape') {
+        setShowReaderChrome((prev) => !prev);
+      }
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [viewMode, handleTurnPageForward, handleTurnPageBackward, isModalOpen, isTocOpen, isVocabOpen, isHighlightsOpen, isSettingsOpen]);
 
   // Get theme styles
   const getThemeStyles = () => {
@@ -590,7 +664,6 @@ export default function App() {
     return tokenizedParagraphs.slice(start, start + PARAGRAPHS_PER_PAGE);
   }, [tokenizedParagraphs, settings.readingMode, pageIndex]);
 
-  const totalPages = Math.ceil(tokenizedParagraphs.length / PARAGRAPHS_PER_PAGE);
   const allBooksList = [...SAMPLE_BOOKS, ...customBooks];
 
   // ==========================================
@@ -736,6 +809,33 @@ export default function App() {
         </div>
       )}
 
+      {/* Floating Side Edge Page Turn Buttons (Desktop/Tablet) */}
+      <div className="fixed inset-y-0 left-0 w-16 hidden md:flex items-center justify-start pl-2 pointer-events-none z-20">
+        <button
+          onClick={(e) => {
+            e.stopPropagation();
+            handleTurnPageBackward();
+          }}
+          className="pointer-events-auto p-3 rounded-full bg-black/10 dark:bg-white/10 hover:bg-amber-500 hover:text-stone-950 text-current backdrop-blur-xs opacity-0 hover:opacity-100 focus:opacity-100 transition-all shadow-md cursor-pointer group"
+          title="Click left side to turn page backward (or press Left Arrow)"
+        >
+          <ChevronLeft className="w-5 h-5 group-hover:-translate-x-0.5 transition-transform" />
+        </button>
+      </div>
+
+      <div className="fixed inset-y-0 right-0 w-16 hidden md:flex items-center justify-end pr-2 pointer-events-none z-20">
+        <button
+          onClick={(e) => {
+            e.stopPropagation();
+            handleTurnPageForward();
+          }}
+          className="pointer-events-auto p-3 rounded-full bg-black/10 dark:bg-white/10 hover:bg-amber-500 hover:text-stone-950 text-current backdrop-blur-xs opacity-0 hover:opacity-100 focus:opacity-100 transition-all shadow-md cursor-pointer group"
+          title="Click right side to turn page forward (or press Right Arrow)"
+        >
+          <ChevronRight className="w-5 h-5 group-hover:translate-x-0.5 transition-transform" />
+        </button>
+      </div>
+
       {/* Main Reading Canvas */}
       <main
         ref={mainScrollRef}
@@ -838,7 +938,7 @@ export default function App() {
             <div className="flex items-center gap-2.5">
               <Sparkles className="w-4 h-4 text-amber-500 flex-shrink-0" />
               <p>
-                <strong>Smart Token Lookup:</strong> Tap any word to inspect instant meanings & visual art cards. Tap the page anywhere to toggle reading controls.
+                <strong>Tap Zones:</strong> Tap <strong>Left side</strong> to turn back · Tap <strong>Right side</strong> to turn ahead · Tap <strong>Center</strong> for options · Or use <kbd className="px-1.5 py-0.5 rounded bg-black/10 dark:bg-white/10 font-mono text-[10px]">←</kbd> <kbd className="px-1.5 py-0.5 rounded bg-black/10 dark:bg-white/10 font-mono text-[10px]">→</kbd> keys.
               </p>
             </div>
             <button
