@@ -1,0 +1,6 @@
+{
+  "name": "Context-Aware E-Book Reader",
+  "description": "An interactive, typography-focused e-book reader with AI-powered contextual entity detection, visual cards, grade-school simplifications, and instant tokenized lookups.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
